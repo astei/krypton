@@ -47,8 +47,11 @@ public class ConnectionMixin {
                 encoder = new MinecraftCompressEncoder(compressionThreshold, compressor);
                 decoder = new MinecraftCompressDecoder(compressionThreshold, validate, compressor);
 
-                channel.pipeline().addBefore("decoder", "decompress", decoder);
-                channel.pipeline().addBefore("encoder", "compress", encoder);
+                // Since 26.4, compression is enabled on LoginAcknowledged, when "decoder"/"encoder"
+                // may already be swapped for "inbound_config"/"outbound_config". Anchor to the
+                // frame codecs like vanilla does.
+                channel.pipeline().addAfter("splitter", "decompress", decoder);
+                channel.pipeline().addAfter("prepender", "compress", encoder);
 
                 this.channel.pipeline().fireUserEventTriggered(KryptonPipelineEvent.COMPRESSION_ENABLED);
             }

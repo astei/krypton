@@ -26,7 +26,7 @@ public class MinecraftCompressDecoder extends MessageToMessageDecoder<ByteBuf> {
 
     private int threshold;
     private final VelocityCompressor compressor;
-    private final boolean validate;
+    private boolean validate;
 
     public MinecraftCompressDecoder(int threshold, boolean validate, VelocityCompressor compressor) {
         this.threshold = threshold;
@@ -72,7 +72,8 @@ public class MinecraftCompressDecoder extends MessageToMessageDecoder<ByteBuf> {
         compressor.close();
     }
 
-    public void setThreshold(int threshold) {
+    public void setThreshold(int threshold, boolean validate) {
         this.threshold = threshold;
+        this.validate = validate;
     }
 }

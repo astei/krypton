@@ -25,7 +25,7 @@ public class ConnectionMixin implements ClientConnectionEncryptionExtension {
     @Unique private boolean kryptonEncryptionEnabled = false;
 
     @Override
-    public void setupEncryption(SecretKey key) throws GeneralSecurityException {
+    public void setupEncryption(SecretKey inboundKey, byte[] inboundIv, SecretKey outboundKey, byte[] outboundIv) throws GeneralSecurityException {
         if (this.kryptonEncryptionEnabled) {
             return;
         }
@@ -37,17 +37,16 @@ public class ConnectionMixin implements ClientConnectionEncryptionExtension {
             this.channel.pipeline().remove("encrypt");
         }
 
-        if (key == null) {
+        if (inboundKey == null || outboundKey == null) {
             // Normally this is something that shouldn't really happen.
             // However, some mods like to muck around in the encryption process
-            // and disable it. The intended injection point here is to ensure
-            // that `ServerboundKeyPacket.getSecretKey(PrivateKey)` returns `null`,
-            // and Krypton will still "just work".
+            // and disable it. Krypton will still "just work".
             return;
         }
 
-        VelocityCipher decryption = Natives.cipher.get().forDecryption(key);
-        VelocityCipher encryption = Natives.cipher.get().forEncryption(key);
+        // Since 26.4, each direction has its own key and IV (no longer key-as-IV).
+        VelocityCipher decryption = Natives.cipher.get().forDecryption(inboundKey, inboundIv);
+        VelocityCipher encryption = Natives.cipher.get().forEncryption(outboundKey, outboundIv);
 
         this.channel.pipeline().addBefore("splitter", "decrypt", new MinecraftCipherDecoder(decryption));
         this.channel.pipeline().addBefore("prepender", "encrypt", new MinecraftCipherEncoder(encryption));

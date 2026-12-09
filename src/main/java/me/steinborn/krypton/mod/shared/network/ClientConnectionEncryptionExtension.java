@@ -4,5 +4,5 @@ import javax.crypto.SecretKey;
 import java.security.GeneralSecurityException;
 
 public interface ClientConnectionEncryptionExtension {
-    void setupEncryption(SecretKey key) throws GeneralSecurityException;
+    void setupEncryption(SecretKey inboundKey, byte[] inboundIv, SecretKey outboundKey, byte[] outboundIv) throws GeneralSecurityException;
 }

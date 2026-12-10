@@ -3,6 +3,7 @@ package me.steinborn.krypton.mixin.shared.network.pipeline.compression;
 import com.velocitypowered.natives.compression.VelocityCompressor;
 import com.velocitypowered.natives.util.Natives;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import me.steinborn.krypton.mod.shared.misc.KryptonPipelineEvent;
 import me.steinborn.krypton.mod.shared.network.compression.MinecraftCompressDecoder;
 import me.steinborn.krypton.mod.shared.network.compression.MinecraftCompressEncoder;
@@ -20,41 +21,45 @@ public class ConnectionMixin {
     @Shadow
     private Channel channel;
 
-    @Inject(method = "setupCompression", at = @At("HEAD"), cancellable = true)
-    public void setupCompression(int compressionThreshold, boolean validate, CallbackInfo ci) {
-        if (compressionThreshold < 0) {
+    @Inject(method = "setupInboundCompression", at = @At("HEAD"), cancellable = true)
+    public void setupInboundCompression$replace(final int threshold, final boolean validateDecompressed, final CallbackInfo ci) {
+        ChannelHandler existingVelocityDecompressor = this.channel.pipeline().get("decompress");
+        if (existingVelocityDecompressor instanceof MinecraftCompressDecoder compressionDecoder) {
+            compressionDecoder.setThreshold(threshold, validateDecompressed);
+            this.channel.pipeline().fireUserEventTriggered(KryptonPipelineEvent.COMPRESSION_THRESHOLD_UPDATED);
+        } else {
             if (isKryptonOrVanillaDecompressor(this.channel.pipeline().get("decompress"))) {
                 this.channel.pipeline().remove("decompress");
             }
+            VelocityCompressor compressor = Natives.compress.get().create(4);
+            MinecraftCompressDecoder decoder = new MinecraftCompressDecoder(threshold, validateDecompressed, compressor);
+            this.channel.pipeline().addAfter("splitter", "decompress", decoder);
+        }
+        ci.cancel();
+    }
+
+    @Inject(method = "setupOutboundCompression", at = @At("HEAD"), cancellable = true)
+    public void setupOutboundCompression$replace(final int threshold, final CallbackInfo ci) {
+        ChannelHandler existingVelocityCompressor = this.channel.pipeline().get("compress");
+        if (existingVelocityCompressor instanceof MinecraftCompressEncoder compressionEncoder) {
+            compressionEncoder.setThreshold(threshold);
+            this.channel.pipeline().fireUserEventTriggered(KryptonPipelineEvent.COMPRESSION_THRESHOLD_UPDATED);
+        } else {
             if (isKryptonOrVanillaCompressor(this.channel.pipeline().get("compress"))) {
                 this.channel.pipeline().remove("compress");
             }
-
-            this.channel.pipeline().fireUserEventTriggered(KryptonPipelineEvent.COMPRESSION_DISABLED);
-        } else {
-            MinecraftCompressDecoder decoder = (MinecraftCompressDecoder) channel.pipeline()
-                    .get("decompress");
-            MinecraftCompressEncoder encoder = (MinecraftCompressEncoder) channel.pipeline()
-                    .get("compress");
-            if (decoder != null && encoder != null) {
-                decoder.setThreshold(compressionThreshold);
-                encoder.setThreshold(compressionThreshold);
-
-                this.channel.pipeline().fireUserEventTriggered(KryptonPipelineEvent.COMPRESSION_THRESHOLD_UPDATED);
-            } else {
-                VelocityCompressor compressor = Natives.compress.get().create(4);
-
-                encoder = new MinecraftCompressEncoder(compressionThreshold, compressor);
-                decoder = new MinecraftCompressDecoder(compressionThreshold, validate, compressor);
-
-                channel.pipeline().addAfter("splitter", "decompress", decoder);
-                channel.pipeline().addAfter("prepender", "compress", encoder);
-
-                this.channel.pipeline().fireUserEventTriggered(KryptonPipelineEvent.COMPRESSION_ENABLED);
-            }
+            VelocityCompressor compressor = Natives.compress.get().create(4);
+            MinecraftCompressEncoder encoder = new MinecraftCompressEncoder(threshold, compressor);
+            this.channel.pipeline().addAfter("prepender", "compress", encoder);
         }
-
         ci.cancel();
+    }
+
+    @Inject(method = "setupCompression", at = @At("RETURN"))
+    public void setupCompression$injectDisableEvent(int compressionThreshold, boolean validate, CallbackInfo ci) {
+        if (compressionThreshold < 0) {
+            this.channel.pipeline().fireUserEventTriggered(KryptonPipelineEvent.COMPRESSION_DISABLED);
+        }
     }
 
     private static boolean isKryptonOrVanillaDecompressor(Object o) {
